@@ -1,207 +1,348 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Arknights-Inspired Tower Defense</title>
-    <style>
-        body { font-family: Arial, sans-serif; text-align: center; background-color: #f0f0f0; }
-        canvas { border: 2px solid #000; background-color: #e0e0e0; }
-        #controls { margin: 20px; }
-        button { margin: 5px; padding: 10px; }
-        #info { margin: 10px; }
-    </style>
+<meta charset="UTF-8">
+<title>Arknights: Neon Defense – NEXT LEVEL</title>
+<style>
+body {
+    margin:0;
+    background:#000;
+    color:#ff66ff;
+    font-family:Arial, sans-serif;
+    overflow:hidden;
+}
+#ui {
+    position:absolute;
+    top:10px;
+    left:10px;
+    z-index:10;
+}
+.panel {
+    background:rgba(0,0,0,0.7);
+    border:2px solid #ff00ff;
+    padding:10px;
+    margin-bottom:6px;
+}
+button {
+    background:linear-gradient(135deg,#ff00ff,#9900ff);
+    border:none;
+    color:white;
+    padding:6px 10px;
+    margin:2px;
+    cursor:pointer;
+}
+canvas {
+    display:block;
+}
+.ultimate {
+    box-shadow:0 0 15px #ff00ff;
+}
+</style>
 </head>
+
 <body>
-    <h1>Arknights-Inspired Tower Defense</h1>
-    <div id="info">
-        <p>Health: <span id="health">100</span> | Sanity: <span id="sanity">50</span> | Wave: <span id="wave">1</span></p>
-    </div>
-    <canvas id="gameCanvas" width="800" height="600"></canvas>
-    <div id="controls">
-        <button id="startWave">Start Wave</button>
-        <button id="placeGuard">Place Guard (Cost: 10 Sanity)</button>
-        <button id="placeCaster">Place Caster (Cost: 15 Sanity)</button>
-        <button id="reset">Reset Game</button>
-    </div>
-    <script>
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
-        const healthDisplay = document.getElementById('health');
-        const sanityDisplay = document.getElementById('sanity');
-        const waveDisplay = document.getElementById('wave');
+<div id="ui">
+<div class="panel">
+❤️ <span id="hp"></span> |
+🧠 <span id="san"></span> |
+🌊 <span id="wv"></span> |
+💎 <span id="shards"></span>
+</div>
 
-        // Game variables
-        let health = 100;
-        let sanity = 50;
-        let wave = 1;
-        let enemies = [];
-        let operators = [];
-        let selectedOperator = null;
-        let gameRunning = false;
-        let lastTime = 0;
+<div class="panel">
+<button onclick="select('guard')">1 Guard</button>
+<button onclick="select('caster')">2 Caster</button>
+<button onclick="select('sniper')">3 Sniper</button>
+<button onclick="select('medic')">4 Medic</button>
+</div>
 
-        // Grid and path (simplified: enemies move from left to right in a straight line)
-        const gridSize = 50;
-        const path = [{x: 0, y: 300}, {x: 800, y: 300}]; // Straight path
+<div class="panel">
+<button onclick="startWave()">▶ Start</button>
+<button onclick="reset()">🔄 Reset</button>
+<button onclick="openSkills()">🌳 Skills</button>
+</div>
 
-        // Enemy class
-        class Enemy {
-            constructor() {
-                this.x = 0;
-                this.y = 300;
-                this.speed = 1;
-                this.health = 20;
-                this.maxHealth = 20;
-            }
-            update() {
-                this.x += this.speed;
-                if (this.x > canvas.width) {
-                    health -= 10;
-                    return true; // Reached end
-                }
-                return false;
-            }
-            draw() {
-                ctx.fillStyle = 'red';
-                ctx.fillRect(this.x - 10, this.y - 10, 20, 20);
-                // Health bar
-                ctx.fillStyle = 'green';
-                ctx.fillRect(this.x - 10, this.y - 15, (this.health / this.maxHealth) * 20, 5);
-            }
-        }
+<div class="panel">
+<b>ULTIMATE:</b> Press <b>U</b>
+</div>
+</div>
 
-        // Operator class
-        class Operator {
-            constructor(x, y, type) {
-                this.x = x;
-                this.y = y;
-                this.type = type;
-                this.range = type === 'Guard' ? 100 : 150;
-                this.damage = type === 'Guard' ? 5 : 10;
-                this.cooldown = 0;
-                this.maxCooldown = 30; // Frames
-            }
-            update() {
-                if (this.cooldown > 0) this.cooldown--;
-                if (this.cooldown === 0) {
-                    enemies.forEach(enemy => {
-                        const dist = Math.sqrt((enemy.x - this.x)**2 + (enemy.y - this.y)**2);
-                        if (dist < this.range) {
-                            enemy.health -= this.damage;
-                            this.cooldown = this.maxCooldown;
-                            if (enemy.health <= 0) {
-                                enemies.splice(enemies.indexOf(enemy), 1);
-                                sanity += 5; // Reward
-                            }
-                        }
-                    });
-                }
-            }
-            draw() {
-                ctx.fillStyle = this.type === 'Guard' ? 'blue' : 'purple';
-                ctx.fillRect(this.x - 10, this.y - 10, 20, 20);
-                ctx.strokeStyle = 'black';
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.range, 0, 2 * Math.PI);
-                ctx.stroke();
-            }
-        }
+<canvas id="c"></canvas>
 
-        // Spawn enemies
-        function spawnEnemies(count) {
-            for (let i = 0; i < count; i++) {
-                setTimeout(() => enemies.push(new Enemy()), i * 500);
-            }
-        }
+<script>
+const canvas = c;
+const ctx = canvas.getContext("2d");
+resize();
+window.onresize = resize;
 
-        // Game loop
-        function gameLoop(timestamp) {
-            const deltaTime = timestamp - lastTime;
-            lastTime = timestamp;
+function resize(){
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+}
 
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+/* ===== META PROGRESSION ===== */
+let meta = JSON.parse(localStorage.getItem("neonMeta")) || {
+    shards:0,
+    dmg:1,
+    range:1,
+    cd:1
+};
 
-            // Draw path
-            ctx.strokeStyle = 'gray';
-            ctx.lineWidth = 20;
-            ctx.beginPath();
-            ctx.moveTo(path[0].x, path[0].y);
-            ctx.lineTo(path[1].x, path[1].y);
-            ctx.stroke();
+function saveMeta(){
+    localStorage.setItem("neonMeta",JSON.stringify(meta));
+}
 
-            // Update and draw operators
-            operators.forEach(op => {
-                op.update();
-                op.draw();
-            });
+/* ===== GAME STATE ===== */
+let G = {
+    hp:100,
+    san:50,
+    wave:1,
+    run:false,
+    enemies:[],
+    ops:[],
+    parts:[],
+    beams:[],
+    sel:null,
+    shake:0,
+    ultCD:0
+};
 
-            // Update and draw enemies
-            enemies.forEach(enemy => {
-                if (enemy.update()) {
-                    enemies.splice(enemies.indexOf(enemy), 1);
-                }
-                enemy.draw();
-            });
+/* ===== PATH ===== */
+const path = [
+{x:-50,y:canvas.height/2},
+{x:canvas.width*0.3,y:canvas.height/2},
+{x:canvas.width*0.4,y:canvas.height*0.25},
+{x:canvas.width*0.6,y:canvas.height*0.25},
+{x:canvas.width*0.7,y:canvas.height*0.75},
+{x:canvas.width*0.9,y:canvas.height*0.75},
+{x:canvas.width+50,y:canvas.height/2}
+];
 
-            // Check win/lose
-            if (health <= 0) {
-                alert('Game Over!');
-                resetGame();
-            } else if (enemies.length === 0 && gameRunning) {
-                wave++;
-                gameRunning = false;
-                sanity += 10; // Wave reward
-            }
+/* ===== OPERATORS ===== */
+const OPS = {
+guard:{cost:10, dmg:6, range:90, cd:25, col:"#00ffff"},
+caster:{cost:15, dmg:10, range:150, cd:40, col:"#ff00ff"},
+sniper:{cost:12, dmg:4, range:260, cd:12, col:"#ffff00"},
+medic:{cost:20, heal:6, range:140, cd:35, col:"#00ff88"}
+};
 
-            // Update displays
-            healthDisplay.textContent = health;
-            sanityDisplay.textContent = sanity;
-            waveDisplay.textContent = wave;
+/* ===== ENEMY ===== */
+class Enemy {
+constructor(type="normal"){
+this.type=type;
+this.i=0;
+this.x=path[0].x;
+this.y=path[0].y;
+this.hp= type==="boss"?300:40;
+this.max=this.hp;
+this.spd= type==="boss"?0.9:1.6+G.wave*0.02;
+this.sz= type==="boss"?34:18;
+}
+update(){
+const t=path[this.i];
+const dx=t.x-this.x, dy=t.y-this.y;
+const d=Math.hypot(dx,dy);
+if(d<this.spd){
+this.i++;
+if(this.i>=path.length){
+G.hp-=this.type==="boss"?25:10;
+G.shake=15;
+return true;
+}
+}else{
+this.x+=dx/d*this.spd;
+this.y+=dy/d*this.spd;
+}
+return false;
+}
+draw(){
+const pulse=Math.sin(Date.now()*0.01)*2;
+ctx.fillStyle=this.type==="boss"?"#ff0000":"#ff3366";
+ctx.shadowColor=ctx.fillStyle;
+ctx.shadowBlur=15;
+ctx.beginPath();
+ctx.arc(this.x,this.y,this.sz+pulse,0,Math.PI*2);
+ctx.fill();
+ctx.shadowBlur=0;
 
-            requestAnimationFrame(gameLoop);
-        }
+ctx.fillStyle="#000";
+ctx.fillRect(this.x-this.sz,this.y-this.sz-8,this.sz*2,4);
+ctx.fillStyle="#0f0";
+ctx.fillRect(this.x-this.sz,this.y-this.sz-8,(this.hp/this.max)*this.sz*2,4);
+}
+}
 
-        // Event listeners
-        canvas.addEventListener('click', (e) => {
-            const rect = canvas.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
-            if (selectedOperator && sanity >= (selectedOperator === 'Guard' ? 10 : 15)) {
-                operators.push(new Operator(x, y, selectedOperator));
-                sanity -= selectedOperator === 'Guard' ? 10 : 15;
-                selectedOperator = null;
-            }
-        });
+/* ===== OPERATOR ===== */
+class Op {
+constructor(x,y,t){
+Object.assign(this,OPS[t]);
+this.x=x;this.y=y;this.t=t;
+this.cd0=this.cd/meta.cd;
+this.cool=0;
+}
+update(){
+if(this.cool>0){this.cool--;return;}
 
-        document.getElementById('startWave').addEventListener('click', () => {
-            if (!gameRunning) {
-                gameRunning = true;
-                spawnEnemies(wave * 2);
-            }
-        });
+if(this.heal){
+G.ops.forEach(o=>{
+if(o!==this){
+const d=Math.hypot(o.x-this.x,o.y-this.y);
+if(d<this.range*meta.range){
+o.hp=Math.min(100,o.hp+this.heal);
+ring(o.x,o.y,"#00ff88");
+this.cool=this.cd0;
+}
+}});
+return;
+}
 
-        document.getElementById('placeGuard').addEventListener('click', () => {
-            selectedOperator = 'Guard';
-        });
+let tar=null,dist=this.range*meta.range;
+G.enemies.forEach(e=>{
+const d=Math.hypot(e.x-this.x,e.y-this.y);
+if(d<dist){dist=d;tar=e;}
+});
+if(tar){
+tar.hp-=this.dmg*meta.dmg;
+beam(this.x,this.y,tar.x,tar.y,this.col);
+if(tar.hp<=0){
+ring(tar.x,tar.y,this.col);
+G.san+=8;
+G.enemies=G.enemies.filter(e=>e!==tar);
+}
+this.cool=this.cd0;
+}
+}
+draw(){
+ctx.fillStyle=this.col;
+ctx.shadowColor=this.col;
+ctx.shadowBlur=10;
+ctx.beginPath();
+ctx.arc(this.x,this.y,14,0,Math.PI*2);
+ctx.fill();
+ctx.shadowBlur=0;
+}
+}
 
-        document.getElementById('placeCaster').addEventListener('click', () => {
-            selectedOperator = 'Caster';
-        });
+/* ===== EFFECTS ===== */
+function ring(x,y,c){
+G.parts.push({x,y,r:5,l:1,c});
+}
+function beam(x1,y1,x2,y2,c){
+G.beams.push({x1,y1,x2,y2,l:1,c});
+}
 
-        document.getElementById('reset').addEventListener('click', resetGame);
+/* ===== WAVE ===== */
+function spawnWave(){
+for(let i=0;i<G.wave*2;i++)
+setTimeout(()=>G.enemies.push(new Enemy()),i*500);
+if(G.wave%5===0)
+setTimeout(()=>G.enemies.push(new Enemy("boss")),G.wave*1000);
+}
 
-        function resetGame() {
-            health = 100;
-            sanity = 50;
-            wave = 1;
-            enemies = [];
-            operators = [];
-            gameRunning = false;
-        }
+/* ===== ULTIMATE ===== */
+function ultimate(){
+if(G.ultCD>0)return;
+G.ultCD=600;
+G.shake=25;
 
-        // Start game
-        requestAnimationFrame(gameLoop);
-    </script>
+if(G.sel==="guard"){
+G.enemies.forEach(e=>e.hp-=30);
+}
+if(G.sel==="caster"){
+ring(canvas.width/2,canvas.height/2,"#ff00ff");
+G.enemies.forEach(e=>e.hp-=50);
+}
+if(G.sel==="sniper"){
+G.enemies.forEach(e=>e.spd*=0.2);
+setTimeout(()=>G.enemies.forEach(e=>e.spd*=5),2000);
+}
+if(G.sel==="medic"){
+G.ops.forEach(o=>o.hp=100);
+}
+}
+
+/* ===== LOOP ===== */
+function loop(){
+ctx.setTransform(1,0,0,1,0,0);
+if(G.shake>0){
+ctx.translate((Math.random()-0.5)*G.shake,(Math.random()-0.5)*G.shake);
+G.shake--;
+}
+
+ctx.fillStyle="#000";
+ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ctx.strokeStyle="#330033";
+ctx.lineWidth=40;
+ctx.beginPath();
+path.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+ctx.stroke();
+
+G.beams.forEach((b,i)=>{
+b.l-=0.1;
+ctx.strokeStyle=b.c;
+ctx.globalAlpha=b.l;
+ctx.beginPath();
+ctx.moveTo(b.x1,b.y1);ctx.lineTo(b.x2,b.y2);
+ctx.stroke();
+ctx.globalAlpha=1;
+if(b.l<=0)G.beams.splice(i,1);
+});
+
+G.parts.forEach((p,i)=>{
+p.r+=3;p.l-=0.05;
+ctx.strokeStyle=p.c;
+ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+ctx.stroke();
+if(p.l<=0)G.parts.splice(i,1);
+});
+
+G.ops.forEach(o=>{o.update();o.draw();});
+G.enemies.forEach(e=>{if(e.update())G.enemies=G.enemies.filter(x=>x!==e);e.draw();});
+
+if(G.run && G.enemies.length===0){
+G.wave++;
+G.run=false;
+G.san+=15;
+meta.shards+=5;
+saveMeta();
+}
+
+hp.textContent=G.hp;
+san.textContent=G.san;
+wv.textContent=G.wave;
+shards.textContent=meta.shards;
+
+if(G.ultCD>0)G.ultCD--;
+
+requestAnimationFrame(loop);
+}
+loop();
+
+/* ===== INPUT ===== */
+onclick=e=>{
+if(!G.sel)return;
+if(G.san<OPS[G.sel].cost)return;
+G.ops.push(new Op(e.clientX,e.clientY,G.sel));
+G.san-=OPS[G.sel].cost;
+};
+
+onkeydown=e=>{
+if(e.key==="1")select("guard");
+if(e.key==="2")select("caster");
+if(e.key==="3")select("sniper");
+if(e.key==="4")select("medic");
+if(e.key===" ")startWave();
+if(e.key==="u"||e.key==="U")ultimate();
+};
+
+function select(t){G.sel=t;}
+function startWave(){if(!G.run){G.run=true;spawnWave();}}
+function reset(){location.reload();}
+function openSkills(){
+alert("Neon Shards:\nDamage +"+meta.dmg+"\nRange +"+meta.range+"\nCooldown +"+meta.cd+"\n\n(Expandable UI next!)");
+}
+</script>
 </body>
 </html>
+
